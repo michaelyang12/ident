@@ -12,8 +12,15 @@ def build_prompt(info: FileInfo | DirectoryInfo, deep: bool) -> str:
                 "You are a file identification tool. Given this directory metadata, "
                 "provide:\n"
                 "1. A summary paragraph (2-3 sentences) explaining what this project/directory is.\n"
-                "2. A 'Structure' section with bullet points (prefix each with '- ') covering "
-                "key components, tech stack details, and notable files.\n\n"
+                "2. A flat list of key details as bullet points. Rules:\n"
+                "   - Each bullet MUST be '- Label: value' (no nested sub-bullets)\n"
+                "   - Do NOT use markdown formatting (no backticks, bold, links)\n"
+                "   - Keep each bullet to one line\n"
+                "   - 4-8 bullets max\n"
+                "Example:\n"
+                "- Framework: Next.js 14 with App Router\n"
+                "- Database: Prisma ORM with PostgreSQL\n"
+                "- Files: 12 TypeScript, 8 JSON, 6 YAML\n\n"
                 f"{metadata}"
             )
         return (
@@ -27,9 +34,18 @@ def build_prompt(info: FileInfo | DirectoryInfo, deep: bool) -> str:
         return (
             "You are a file identification tool. Given this file's metadata and content preview, "
             "provide:\n"
-            "1. A summary paragraph (2-3 sentences) explaining what the file is and what it does.\n"
-            "2. A 'Details' section with bullet points (prefix each with '- ') covering "
-            "key configuration, dependencies, patterns, or notable aspects.\n\n"
+            "1. A summary (2-3 sentences) of what this file is and does. Do NOT end with a colon or 'Details:'.\n"
+            "2. A flat list of key details as bullet points. Rules:\n"
+            "   - Each bullet MUST be '- Label: value' (no nested sub-bullets)\n"
+            "   - Do NOT use markdown formatting (no backticks, bold, links)\n"
+            "   - Keep each bullet to one line\n"
+            "   - Group related items into a single bullet (e.g. list deps in one bullet, not one per dep)\n"
+            "   - 4-8 bullets max\n"
+            "Example:\n"
+            "- Language: Python 3.12\n"
+            "- Dependencies: click, openai, anthropic, rich\n"
+            "- Entry point: ident.cli:main\n"
+            "- Build system: hatchling\n\n"
             f"{metadata}"
         )
 
@@ -41,6 +57,16 @@ def build_prompt(info: FileInfo | DirectoryInfo, deep: bool) -> str:
     )
 
 
+def _clean_markdown(text: str) -> str:
+    """Strip markdown artifacts that look bad in terminal output."""
+    import re
+    # Remove backticks
+    text = text.replace("`", "")
+    # Remove bold/italic markers
+    text = re.sub(r"\*{1,3}(.+?)\*{1,3}", r"\1", text)
+    return text
+
+
 def split_deep_response(response: str) -> tuple[str, str]:
     lines = response.strip().splitlines()
     summary_lines: list[str] = []
@@ -49,14 +75,19 @@ def split_deep_response(response: str) -> tuple[str, str]:
 
     for line in lines:
         stripped = line.strip()
-        if stripped.startswith("- ") or stripped.startswith("* "):
+        # Detect start of bullet section
+        if stripped.startswith(("- ", "* ")):
             in_analysis = True
+
         if in_analysis:
-            analysis_lines.append(line)
+            # Skip nested sub-bullets (indented bullets) — they clutter output
+            if stripped.startswith(("- ", "* ")):
+                analysis_lines.append(_clean_markdown(stripped))
+            # Skip lines that are just section headers like "Details:" or "Structure:"
         else:
-            if stripped:
+            if stripped and not stripped.endswith(":"):
                 summary_lines.append(stripped)
 
-    summary = " ".join(summary_lines) if summary_lines else response.strip()
+    summary = _clean_markdown(" ".join(summary_lines)) if summary_lines else _clean_markdown(response.strip())
     analysis = "\n".join(analysis_lines) if analysis_lines else ""
     return summary, analysis

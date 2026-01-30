@@ -53,24 +53,40 @@ def format_default(info: FileInfo | DirectoryInfo, purpose: str) -> str:
 def format_deep(info: FileInfo | DirectoryInfo, purpose: str, analysis: str) -> str:
     text = Text()
 
+    # Header line
     if isinstance(info, DirectoryInfo):
-        text.append(f" {info.name}/", style="bold")
-        text.append(f"  {info.file_count} files · {info.total_size_human}\n\n", style="dim")
+        text.append(f"{info.name}/", style="bold")
+        text.append(f"  {info.file_count} files · {info.total_size_human}", style="dim")
     else:
         label = _type_label(info)
-        text.append(f" {info.name}", style="bold")
+        text.append(info.name, style="bold")
         text.append(f"  {label} · {info.size_human}", style="dim")
         if info.modified:
             text.append(f" · Modified {info.modified.strftime('%b %d, %Y')}", style="dim")
-        text.append("\n\n")
 
-    text.append(f" {purpose}\n\n")
+    text.append("\n\n")
 
+    # Summary paragraph
+    text.append(purpose)
+    text.append("\n")
+
+    # Analysis bullets with color-coded labels
     if analysis:
-        section_label = "Structure" if isinstance(info, DirectoryInfo) else "Details"
-        text.append(f" {section_label}\n", style="bold cyan")
+        text.append("\n")
         for line in analysis.strip().splitlines():
-            text.append(f"  {line}\n", style="cyan")
+            stripped = line.strip()
+            if stripped.startswith(("- ", "* ")):
+                bullet_content = stripped[2:]
+                text.append("  ")
+                if ": " in bullet_content:
+                    label_part, value_part = bullet_content.split(": ", 1)
+                    text.append(f"{label_part}", style="bold cyan")
+                    text.append(f"  {value_part}", style="")
+                else:
+                    text.append(bullet_content)
+                text.append("\n")
+            elif stripped:
+                text.append(f"  {stripped}\n")
 
     with console.capture() as capture:
         console.print(text)
