@@ -62,3 +62,61 @@ def resolve_provider(
             return name, model
 
     return None, None
+
+
+def run_interactive_config(config_path: Path = DEFAULT_CONFIG_PATH) -> None:
+    import click
+    import httpx
+
+    config = load_config(config_path)
+
+    click.echo()
+    if config.provider:
+        click.secho("Current configuration:", fg="cyan")
+        click.echo(f"  Provider: {config.provider}")
+        model_field = MODEL_FIELD_MAP.get(config.provider, "")
+        if model_field:
+            click.echo(f"  Model: {getattr(config, model_field, 'default')}")
+        click.echo()
+
+    providers = ["openai", "anthropic", "gemini", "ollama"]
+    click.secho("Select a provider:", fg="green")
+    for i, p in enumerate(providers, 1):
+        marker = " <-" if p == config.provider else ""
+        click.echo(f"  {i}. {p}{marker}")
+
+    choice = click.prompt("\nChoice", type=click.IntRange(1, len(providers)))
+    selected = providers[choice - 1]
+    config.provider = selected
+
+    if selected == "ollama":
+        click.echo(f"\nOllama URL: {config.ollama_url}")
+        try:
+            r = httpx.get(f"{config.ollama_url}/api/tags", timeout=5)
+            models = [m["name"] for m in r.json().get("models", [])]
+            if models:
+                click.secho("Available models:", fg="green")
+                for i, m in enumerate(models, 1):
+                    click.echo(f"  {i}. {m}")
+                mc = click.prompt("Select model", type=click.IntRange(1, len(models)))
+                config.ollama_model = models[mc - 1]
+            else:
+                click.secho("No models found. Using default: " + config.ollama_model, fg="yellow")
+        except Exception:
+            click.secho("Could not connect to Ollama. Is it running?", fg="red")
+            click.echo(f"Using default model: {config.ollama_model}")
+    else:
+        env_keys = {"openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY", "gemini": "GEMINI_API_KEY"}
+        key = env_keys[selected]
+        if os.environ.get(key):
+            click.secho(f"  {key} found in environment", fg="green")
+        else:
+            click.secho(f"  {key} not found in environment. Set it before using ident.", fg="yellow")
+
+        model_field = MODEL_FIELD_MAP[selected]
+        current_model = getattr(config, model_field)
+        new_model = click.prompt(f"Model", default=current_model)
+        setattr(config, model_field, new_model)
+
+    save_config(config, config_path)
+    click.secho(f"\nConfig saved to {config_path}", fg="green")
